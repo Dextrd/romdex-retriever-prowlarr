@@ -76,7 +76,7 @@ their `staging` volume:
 file beside your compose file, or write the path in its place.
 
 Then start it with `docker compose up -d`. `latest` follows each release; to choose when it changes, use a version
-such as `1` or `1.0.0` instead. On SELinux hosts with podman, give it the same `security_opt` as Romdex's own
+such as `0.1` or `0.1.0` instead. On SELinux hosts with podman, give it the same `security_opt` as Romdex's own
 containers.
 
 Where qBittorrent mounts it somewhere else, say the pool at `/data` with torrents in `/data/torrents`, set **Save

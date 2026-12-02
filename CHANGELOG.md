@@ -12,7 +12,7 @@ What changed in each release of this plugin. Versions follow [semantic versionin
 - Eight torrents' file lists are read per search, where it was six, and a file only another system has isn't offered
   for being named like the game.
 
-## [1.0.0]
+## [0.1.0]
 
 - The first release: searches the torrent indexers you've set up in Prowlarr for a game, offers torrents with a file
   named as the DAT names one of its dumps, and downloads just that dump's files with your qBittorrent. Its settings

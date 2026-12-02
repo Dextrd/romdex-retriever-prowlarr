@@ -13,7 +13,7 @@ from . import retrieve
 from .clients import Prowlarr, QBittorrent
 from .contract import CONTRACT_VERSION, FetchRequest, HealthRequest, Jobs, SearchRequest, dump, env, error, staging_directory
 
-VERSION = "1.0.0"
+VERSION = "0.1.0"
 STAGING = env("STAGING_ROOT", "/staging")
 
 SETTINGS_SCHEMA: dict[str, Any] = {
