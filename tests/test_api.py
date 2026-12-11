@@ -10,7 +10,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import clients, main, retrieve, torrent
+from romdex_retriever_qbit import fetch as fetching
+from romdex_retriever_qbit import qbittorrent, reflinks, torrent
+
+from app import clients, main, retrieve
 
 
 def bencode(value) -> bytes:
@@ -182,8 +185,8 @@ class FakeQBittorrent:
 @pytest.fixture
 def fakes(monkeypatch, tmp_path):
     (tmp_path / "staging").mkdir()
-    monkeypatch.setattr(main, "STAGING", str(tmp_path / "staging"))
-    monkeypatch.setattr(retrieve, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(main.retriever, "staging_root", tmp_path / "staging")
+    monkeypatch.setattr(fetching, "POLL_SECONDS", 0.01)
     torrents = {"pond": POND_TORRENT, "set": SET_TORRENT, "packed": PACKED_TORRENT, "disc": DISC_TORRENT}
     prowlarr = FakeProwlarr([
         release("Pixel Pond (USA)", "http://prowlarr:9696/1/download?apikey=test-key&file=pond", seeders=12),
@@ -198,8 +201,9 @@ def fakes(monkeypatch, tmp_path):
         return httpx.Client(base_url=base_url, headers=headers, transport=httpx.MockTransport(handler))
 
     monkeypatch.setattr(clients, "http", fake_http)
+    monkeypatch.setattr(qbittorrent, "http", fake_http)
     # Each test's qBittorrent is new, so tidied afresh.
-    monkeypatch.setattr(retrieve, "_tidied", set())
+    monkeypatch.setattr(fetching, "_tidied", set())
     settings = {**SETTINGS, "downloadsFolder": str(tmp_path / "downloads")}
     return TestClient(main.app), prowlarr, qb, settings
 
@@ -213,26 +217,6 @@ def fetch(client, settings, target, candidate, job):
                                              "stagingDirectory": job})
     assert started.status_code == 202
     return wait(client, job)
-
-@pytest.mark.parametrize("answer, error", [
-    (httpx.Response(200, text="Ok."), None),
-    (httpx.Response(204), None),
-    (httpx.Response(200, text="Fails."), "refused the username and password"),
-    (httpx.Response(401), "refused the username and password"),
-    (httpx.Response(403), "too many failed sign-ins"),
-])
-def test_signing_in_to_qbittorrent_understands_old_and_new_answers(monkeypatch, answer, error):
-    # qBittorrent 5.2 answers a sign-in with 204 and nothing else, where earlier versions said "Ok.".
-    def handler(request):
-        return answer if request.url.path.endswith("/auth/login") else httpx.Response(200, text="v5.2.0")
-    monkeypatch.setattr(clients, "http", lambda base_url, headers: httpx.Client(base_url=base_url, transport=httpx.MockTransport(handler)))
-    settings = {"qbittorrentUrl": "http://qbittorrent:8080", "qbittorrentUsername": "admin", "qbittorrentPassword": "secret"}
-    if error is None:
-        assert clients.QBittorrent(settings).version() == "v5.2.0"
-    else:
-        with pytest.raises(PermissionError, match=error):
-            clients.QBittorrent(settings)
-
 
 def wait(client, job_id):
     for _ in range(300):
@@ -501,7 +485,7 @@ def test_a_magnet_link_without_the_game_fails_the_fetch(fakes):
 
 def test_games_sharing_a_torrent_keep_each_others_files_and_the_last_removes_it(fakes):
     client, _, qb, settings = fakes
-    retrieve._tidied.add(settings["qbittorrentUrl"])  # running a while: job-0's fetch is another one still going
+    fetching._tidied.add(settings["qbittorrentUrl"])  # running a while: job-0's fetch is another one still going
     settings = {**settings, "afterwards": "remove"}
     info_hash, files = torrent.read(SET_TORRENT)
     # Another game's request added the set, turned off every file but its own, and is still downloading.
@@ -520,7 +504,7 @@ def test_games_sharing_a_torrent_keep_each_others_files_and_the_last_removes_it(
 
 def test_a_torrent_qbittorrent_stops_says_why_and_is_kept_while_another_game_uses_it(fakes):
     client, _, qb, settings = fakes
-    retrieve._tidied.add(settings["qbittorrentUrl"])
+    fetching._tidied.add(settings["qbittorrentUrl"])
     info_hash, files = torrent.read(SET_TORRENT)
     qb.added[info_hash] = {"files": files, "started": False, "body": b"", "tags": {"romdex", "romdex-job-0"}, "metadata": True,
                            "state": "error"}
@@ -543,7 +527,7 @@ def test_a_torrent_qbittorrent_is_still_adding_is_waited_for(fakes):
 
 def test_a_torrent_qbittorrent_never_lists_fails_the_fetch(fakes, monkeypatch):
     client, _, qb, settings = fakes
-    monkeypatch.setattr(retrieve, "ADD_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(fetching, "ADD_WAIT_SECONDS", 0.05)
     qb.unlisted = 10**9
     candidate = search(client, settings, POND_GAME)[0]
     status = fetch(client, settings, POND_GAME, candidate, "job-10")
@@ -575,7 +559,6 @@ def test_magnet_links_give_their_hash():
 
 def test_fetched_files_are_copied_as_reflinks_unless_turned_off(fakes, monkeypatch):
     client, _, _, settings = fakes
-    from app import reflinks
     cloned = []
     real = reflinks.clone
     monkeypatch.setattr(reflinks, "clone", lambda source, target: cloned.append(source.name) or real(source, target))
@@ -587,7 +570,6 @@ def test_fetched_files_are_copied_as_reflinks_unless_turned_off(fakes, monkeypat
 
 def test_the_reflink_check_tries_a_downloaded_file_and_says_why_not(fakes, monkeypatch, tmp_path):
     client, _, _, settings = fakes
-    from app import reflinks
     check = lambda: client.post("/v1/checks/reflinks", json={"settings": settings}).json()
     (tmp_path / "downloads").mkdir(exist_ok=True)
     assert check() == {"passed": False, "message": "There's nothing in qBittorrent's downloads folder to try it with "

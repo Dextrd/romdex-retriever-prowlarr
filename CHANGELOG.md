@@ -4,6 +4,10 @@ What changed in each release of this plugin. Versions follow [semantic versionin
 
 ## [Unreleased]
 
+- Built on romdex-retriever-kit and romdex-retriever-qbit-kit, which hold the contract, the qBittorrent client
+  and fetching a dump's files from a torrent, shared with other retrievers. Nothing changes in what it finds or
+  fetches. A request that isn't as the contract has it is now answered with a 400 and the contract's error body,
+  where it was a 422 with FastAPI's.
 - A game is looked for on its own system. Torrents named for another system, such as a Switch game's `[NSP]`, rank
   far below the game's own, and sequels and other games of a series below the game itself: searching for The Legend
   of Zelda on the NES no longer turns up Breath of the Wild, as a magnet link could.
